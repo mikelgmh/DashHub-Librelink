@@ -368,6 +368,7 @@ function Stat({ w }) {
 	}
 	const mode = ["latest", "gmi", "tir", "hypos", "hypers"].includes(w.mode) ? w.mode : "latest";
 	const perKey = ["8h", "day", "week"].includes(w.period) ? w.period : "8h";
+	const perWin = s[PER_STATE_KEY[perKey]] || s.day || {};
 	if (mode === "latest") {
 		const l = s.latest;
 		const bc = bandsConfig(s);
@@ -419,13 +420,9 @@ function Stat({ w }) {
 		`;
 	}
 	const insufficient =
-		(mode === "gmi" && s.gmi && s.gmi.reliable === false) ||
-		(mode === "tir" && s[PER_STATE_KEY[perKey]] && s[PER_STATE_KEY[perKey]].reliable === false) ||
-		((mode === "hypos" || mode === "hypers") &&
-			s[PER_STATE_KEY[perKey]] &&
-			s[PER_STATE_KEY[perKey]].reliable === false);
+		mode !== "latest" && perWin.reliable === false;
 	if (insufficient) {
-		return html`<${Empty} icon="chart" title=${t("librelink.insufficient_data")} hint=${mode === "gmi" ? gmiPeriod(s) : periodLabel(s, perKey)} />`;
+		return html`<${Empty} icon="chart" title=${t("librelink.insufficient_data")} hint=${periodLabel(s, perKey)} />`;
 	}
 	let title = t("librelink.glucose");
 	let value = "–";
@@ -434,9 +431,9 @@ function Stat({ w }) {
 	let valueNode = null;
 	if (mode === "gmi") {
 		title = t("librelink.gmi_label");
-		const g = s.gmi || {};
-		value = g.value == null ? "–" : g.value + "%";
-		sub = gmiPeriod(s);
+		const g = perWin;
+		value = g.gmi == null ? "–" : g.gmi + "%";
+		sub = periodLabel(s, perKey);
 		subNode = html`<span class="librelink-gmimean"> · ${t("librelink.mean")} ${g.mean == null ? "–" : g.mean} mg/dL</span>`;
 	} else if (mode === "tir") {
 		title = t("librelink.time_in_range");

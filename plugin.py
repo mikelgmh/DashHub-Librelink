@@ -317,7 +317,7 @@ class LibreLink(Plugin):
                      ["tir", "librelink.time_in_range"], ["hypos", "librelink.hypos"],
                      ["hypers", "librelink.hypers"],
                  ]),
-                 field("period", "librelink.period", kind="select", default="8h", when="mode=tir|hypos|hypers", choices=[
+                 field("period", "librelink.period", kind="select", default="8h", when="mode=tir|hypos|hypers|gmi", choices=[
                      ["8h", "librelink.period_8h"], ["day", "librelink.period_day"], ["week", "librelink.period_week"],
                  ]),
              ]),
