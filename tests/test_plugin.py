@@ -215,6 +215,7 @@ async def scenario(block_version=None, redirect_first=False, label="happy", expe
     check(state["staleAfterSec"] == 600, label + ": staleAfterSec=600")
     check(state["stale"] is (not recent), label + ": stale flag -> %s (recent=%s)" % (state["stale"], recent))
     check(state["day"]["reliable"] is False, label + ": day unreliable with 3h coverage")
+    check(state["h8"]["count"] == len(readings), label + ": h8 window count -> %s" % state["h8"]["count"])
     check(state["gmi"]["reliable"] is False, label + ": gmi unreliable with 3h coverage")
     check(len(state["patients"]) == 2, label + ": patients published")
     check("p0" in p.parts and "p1" in p.parts, label + ": per-patient parts published")

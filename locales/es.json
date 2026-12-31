@@ -94,5 +94,6 @@
 	"librelink.insufficient_data": "Datos insuficientes",
 	"librelink.disclaimer": "Antes de empezar: activa la extensión y añade arriba tu email y contraseña de LibreLinkUp. Aviso: esto es solo una visualización complementaria —no es un dispositivo médico, no monitoriza ni alerta— y no debe usarse para tomar decisiones de tratamiento. Los datos vienen de una API no oficial y pueden llegar con retraso, estar incompletos o ser incorrectos. Confirma siempre con tu medidor, la app del sensor y tu equipo médico.",
 	"librelink.patient_widget": "Paciente",
-	"librelink.patient_default": "Paciente predeterminado de la cuenta"
+	"librelink.patient_default": "Paciente predeterminado de la cuenta",
+	"librelink.period_8h": "8 h"
 }

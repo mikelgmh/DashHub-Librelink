@@ -305,8 +305,8 @@ class LibreLink(Plugin):
         dict(type="librelink.tir", label="librelink.tir_widget", icon="target", w=4, h=4,
              may=["librelink.refresh"], needs=["email", "password"], fields=[
                  field("patient", "librelink.patient_widget", kind="remote", url="/p/librelink/patients", default=""),
-                 field("period", "librelink.period", kind="select", default="day", choices=[
-                     ["day", "librelink.period_day"], ["week", "librelink.period_week"],
+                 field("period", "librelink.period", kind="select", default="8h", choices=[
+                     ["8h", "librelink.period_8h"], ["day", "librelink.period_day"], ["week", "librelink.period_week"],
                  ]),
              ]),
         dict(type="librelink.stat", label="librelink.stat_widget", icon="chart", w=4, h=2,
@@ -317,8 +317,8 @@ class LibreLink(Plugin):
                      ["tir", "librelink.time_in_range"], ["hypos", "librelink.hypos"],
                      ["hypers", "librelink.hypers"],
                  ]),
-                 field("period", "librelink.period", kind="select", default="day", choices=[
-                     ["day", "librelink.period_day"], ["week", "librelink.period_week"],
+                 field("period", "librelink.period", kind="select", default="8h", choices=[
+                     ["8h", "librelink.period_8h"], ["day", "librelink.period_day"], ["week", "librelink.period_week"],
                  ]),
              ]),
     ]
@@ -752,6 +752,7 @@ class LibreLink(Plugin):
         await self.storage.delete("readings_v1")
 
         tuples = [(t, v, tr) for (t, v, tr) in readings]
+        h8 = _window(tuples, now, 8 * 3600)
         day = _window(tuples, now, 86400)
         week = _window(tuples, now, 7 * 86400)
         gmi_window = _window(tuples, now, 14 * 86400)
@@ -792,12 +793,14 @@ class LibreLink(Plugin):
             "range": {"low": lo, "high": hi},
             "bandsConfig": {"thresholds": thresholds, "colors": colors},
             "readings": [{"t": t, "v": v} for (t, v) in series],
+            "h8": _stats(h8, thresholds, 8 * 3600, 5400, 20),
             "day": _stats(day, thresholds, 86400, 5400, 20),
             "week": _stats(week, thresholds, 7 * 86400, 43200, 100),
             "gmi": {"value": gmi_stats["gmi"], "mean": gmi_stats["mean"],
                     "count": gmi_stats["count"], "days": days_covered, "hours": gmi_stats["hours"],
                     "coverage": gmi_stats["coverage"], "reliable": gmi_stats["reliable"]},
             "events": {
+                "h8": _episodes(h8, lo, hi),
                 "day": _episodes(day, lo, hi),
                 "week": _episodes(week, lo, hi),
             },

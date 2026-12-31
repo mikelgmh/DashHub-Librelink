@@ -84,8 +84,10 @@ function gmiPeriod(s) {
 	return t("librelink.period_days", { count: Math.max(1, Math.round(hours / 24)) });
 }
 
+const PER_STATE_KEY = { "8h": "h8", day: "day", week: "week" };
+
 function periodLabel(s, key) {
-	const st = s && s[key];
+	const st = s && s[PER_STATE_KEY[key] || key];
 	const hours = st && isFinite(st.hours) ? st.hours : key === "week" ? 168 : 24;
 	if (key === "week") {
 		return t("librelink.period_days", { count: Math.max(1, Math.round(hours / 24)) });
@@ -292,13 +294,14 @@ function Big({ w }) {
 
 function Tir({ w }) {
 	const s = patientState(state.value.librelink, w);
-	const per = s && (w.period === "week" ? s.week : s.day);
+	const perKey = ["8h", "day", "week"].includes(w.period) ? w.period : "8h";
+	const per = s && s[PER_STATE_KEY[perKey]];
 	if (!s || !s.available || !per || !per.count) {
 		return html`<${Empty} icon="target" title=${t("librelink.no_data")} hint=${t("librelink.setup_hint")} />`;
 	}
 	const bc = bandsConfig(s);
 	const cols = bc.colors;
-	const label = periodLabel(s, w.period === "week" ? "week" : "day");
+	const label = periodLabel(s, perKey);
 	const bands = per.bands || {};
 	const defs = [
 		{ k: "severeLow", c: cols.severeLow },
@@ -354,7 +357,7 @@ function Stat({ w }) {
 		return html`<${Empty} icon="chart" title=${t("librelink.no_data")} hint=${t("librelink.setup_hint")} />`;
 	}
 	const mode = ["latest", "gmi", "tir", "hypos", "hypers"].includes(w.mode) ? w.mode : "latest";
-	const perKey = w.period === "week" ? "week" : "day";
+	const perKey = ["8h", "day", "week"].includes(w.period) ? w.period : "8h";
 	if (mode === "latest") {
 		const l = s.latest;
 		const bc = bandsConfig(s);
@@ -418,13 +421,13 @@ function Stat({ w }) {
 		subNode = html`<span class="librelink-gmimean"> · ${t("librelink.mean")} ${g.mean == null ? "–" : g.mean} mg/dL</span>`;
 	} else if (mode === "tir") {
 		title = t("librelink.time_in_range");
-		const per = s[perKey] || {};
+		const per = s[PER_STATE_KEY[perKey]] || {};
 		value = per.tir == null ? "–" : per.tir + "%";
 		sub = periodLabel(s, perKey) + (per.reliable === false ? " · " + t("librelink.insufficient_data") : "");
 	} else if (mode === "hypos" || mode === "hypers") {
 		const hypo = mode === "hypos";
 		title = t(hypo ? "librelink.hypos" : "librelink.hypers");
-		const ev = (s.events && s.events[perKey]) || {};
+		const ev = (s.events && s.events[PER_STATE_KEY[perKey]]) || {};
 		const n = hypo ? ev.hypos : ev.hypers;
 		value = n == null ? "–" : String(n);
 		const last = hypo ? ev.lastLow : ev.lastHigh;
@@ -432,7 +435,7 @@ function Stat({ w }) {
 	}
 	const insufficient =
 		(mode === "gmi" && s.gmi && s.gmi.reliable === false) ||
-		(mode === "tir" && s[perKey] && s[perKey].reliable === false);
+		(mode === "tir" && s[PER_STATE_KEY[perKey]] && s[PER_STATE_KEY[perKey]].reliable === false);
 	return html`
 		<${Key} class=${"librelink-big librelink-stat" + (isStale(s) ? " librelink-is-stale" : "") + (insufficient ? " librelink-insufficient" : "")} label=${title} onPress=${() => refresh(w)}>
 			<div class="librelink-top">

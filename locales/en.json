@@ -94,5 +94,6 @@
 	"librelink.insufficient_data": "Insufficient data",
 	"librelink.disclaimer": "Before you start: enable the extension and add your LibreLinkUp email and password above. Disclaimer: this is a supplementary display only — not a medical device, not a monitor and not an alerting system — and must not be used to make treatment decisions. Readings come from an unofficial API and may be delayed, incomplete or wrong. Always confirm with your meter, your sensor app and your care team.",
 	"librelink.patient_widget": "Patient",
-	"librelink.patient_default": "Account default patient"
+	"librelink.patient_default": "Account default patient",
+	"librelink.period_8h": "8 h"
 }
