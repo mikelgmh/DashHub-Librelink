@@ -93,6 +93,19 @@ function periodLabel(s, key) {
 	return t("librelink.period_hours", { count: Math.max(1, Math.round(hours)) });
 }
 
+function isStale(s) {
+	const at = s && s.latest && s.latest.at;
+	if (!at) return false;
+	return nowS() - at > (s.staleAfterSec || 600);
+}
+
+function stalePill(s) {
+	return (
+		isStale(s) &&
+		html`<span class="librelink-pill librelink-stalepill">${t("librelink.stale")} · ${ago(s.latest.at)}</span>`
+	);
+}
+
 function sparkline(points, lo, hi, color, showBands, bandLines, bandSegs) {
 	if (points.length < 1) return null;
 	const vs = points.map((p) => p.v);
@@ -182,6 +195,19 @@ function bandsConfig(s) {
 	};
 }
 
+function patientState(root, w) {
+	if (!root) return root;
+	const sel = w && w.patient;
+	if (sel == null || sel === "") return root;
+	return root["librelink_p" + sel] || { available: false };
+}
+
+function patientChip(s) {
+	return s && s.patient && s.patients && s.patients.length > 1
+		? html`<span class="librelink-pill librelink-patientchip">${s.patient}</span>`
+		: "";
+}
+
 function statusOf(value, th, co) {
 	if (value <= th.severeLow) return { text: t("librelink.state_severe_low"), color: co.severeLow };
 	if (value < th.low) return { text: t("librelink.state_low"), color: co.low };
@@ -195,7 +221,7 @@ function refresh(w) {
 }
 
 function Big({ w }) {
-	const s = state.value.librelink;
+	const s = patientState(state.value.librelink, w);
 	if (!s || !s.available || !s.latest) {
 		return html`<${Empty} icon="pulse" title=${t("librelink.no_data")} hint=${t("librelink.setup_hint")} />`;
 	}
@@ -246,10 +272,12 @@ function Big({ w }) {
 		}
 	}
 	return html`
-		<${Key} class=${"librelink-big" + (showSpark ? "" : " librelink-nospark")} label=${t("librelink.big_widget")} onPress=${() => refresh(w)}>
+		<${Key} class=${"librelink-big" + (showSpark ? "" : " librelink-nospark") + (isStale(s) ? " librelink-is-stale" : "")} label=${t("librelink.big_widget")} onPress=${() => refresh(w)}>
 			<div class="librelink-top">
 				<span class="librelink-title">${t("librelink.big_widget")}</span>
-				${w.pill !== false && html`<span class="librelink-pill" style=${{ color: st.color, background: st.color + "2e" }}>${st.text}</span>`}
+				${patientChip(s)}
+				${w.pill !== false && !isStale(s) && html`<span class="librelink-pill" style=${{ color: st.color, background: st.color + "2e" }}>${st.text}</span>`}
+				${stalePill(s)}
 				<span class="librelink-period">${ago(latest.at)}</span>
 			</div>
 			${showSpark && sparkline(points, conv(lo, units), conv(hi, units), color, w.bands !== false, bandLines, bandSegs)}
@@ -263,7 +291,7 @@ function Big({ w }) {
 }
 
 function Tir({ w }) {
-	const s = state.value.librelink;
+	const s = patientState(state.value.librelink, w);
 	const per = s && (w.period === "week" ? s.week : s.day);
 	if (!s || !s.available || !per || !per.count) {
 		return html`<${Empty} icon="target" title=${t("librelink.no_data")} hint=${t("librelink.setup_hint")} />`;
@@ -303,9 +331,11 @@ function Tir({ w }) {
 				html`<span key=${b.k} class="librelink-ringpill" style=${{ background: b.c, color: onColor(b.c) }}>${b.label} ${bands[b.k]}%</span>`
 		);
 	return html`
-		<${Key} class="librelink-tir" label=${t("librelink.time_in_range")} onPress=${() => refresh(w)}>
+		<${Key} class=${"librelink-tir" + (isStale(s) ? " librelink-is-stale" : "") + (per.reliable === false ? " librelink-insufficient" : "")} label=${t("librelink.time_in_range")} onPress=${() => refresh(w)}>
 			<div class="librelink-top">
 				<span class="librelink-title">${t("librelink.time_in_range")}</span>
+				${patientChip(s)}
+				${stalePill(s)}
 				<span class="librelink-period">${label}</span>
 			</div>
 			<svg class="librelink-ring" viewBox="0 0 120 120" aria-hidden="true">
@@ -313,12 +343,13 @@ function Tir({ w }) {
 				<text x="60" y="69" text-anchor="middle" class="librelink-ringpct" fill="var(--text)">${per.tir}%</text>
 			</svg>
 			${pills.length > 0 && html`<div class="librelink-ringlegend">${pills}</div>`}
+			${per.reliable === false && html`<div class="librelink-insufficient-note">${t("librelink.insufficient_data")}</div>`}
 		<//>
 	`;
 }
 
 function Stat({ w }) {
-	const s = state.value.librelink;
+	const s = patientState(state.value.librelink, w);
 	if (!s || !s.available) {
 		return html`<${Empty} icon="chart" title=${t("librelink.no_data")} hint=${t("librelink.setup_hint")} />`;
 	}
@@ -329,7 +360,7 @@ function Stat({ w }) {
 		const bc = bandsConfig(s);
 		const th = bc.thresholds;
 		const ageMin = l ? Math.floor((nowS() - l.at) / 60) : 999;
-		const stale = !l || ageMin >= 15;
+		const stale = !l || isStale(s);
 		const bcCol = !l
 			? null
 			: l.value <= th.severeLow
@@ -345,7 +376,7 @@ function Stat({ w }) {
 		const stText = !l
 			? t("librelink.no_data")
 			: stale
-				? t("librelink.minutes_ago", { count: ageMin })
+				? `${t("librelink.stale")} · ${ago(l.at)}`
 				: l.value <= th.severeLow
 					? t("librelink.state_severe_low")
 					: l.value < th.low
@@ -357,7 +388,7 @@ function Stat({ w }) {
 								: t("librelink.state_very_high");
 		const angle = !stale && l && TREND_ANGLE[l.trend] != null ? TREND_ANGLE[l.trend] : null;
 		return html`
-			<${Key} class="librelink-big librelink-stat librelink-statlatest" label=${t("librelink.glucose")} onPress=${() => refresh(w)}>
+			<${Key} class=${"librelink-big librelink-stat librelink-statlatest" + (stale ? " librelink-is-stale" : "")} label=${t("librelink.glucose")} onPress=${() => refresh(w)}>
 				<div class="librelink-info">
 					<span class="librelink-title">${t("librelink.glucose")}</span>
 					<span class="librelink-value" data-fit="0.6">${l ? fmt(l.value, "mgdl") : "–"}<small>mg/dL</small></span>
@@ -383,13 +414,13 @@ function Stat({ w }) {
 		title = t("librelink.gmi_label");
 		const g = s.gmi || {};
 		value = g.value == null ? "–" : g.value + "%";
-		sub = gmiPeriod(s);
+		sub = gmiPeriod(s) + (g.reliable === false ? " · " + t("librelink.insufficient_data") : "");
 		subNode = html`<span class="librelink-gmimean"> · ${t("librelink.mean")} ${g.mean == null ? "–" : g.mean} mg/dL</span>`;
 	} else if (mode === "tir") {
 		title = t("librelink.time_in_range");
 		const per = s[perKey] || {};
 		value = per.tir == null ? "–" : per.tir + "%";
-		sub = periodLabel(s, perKey);
+		sub = periodLabel(s, perKey) + (per.reliable === false ? " · " + t("librelink.insufficient_data") : "");
 	} else if (mode === "hypos" || mode === "hypers") {
 		const hypo = mode === "hypos";
 		title = t(hypo ? "librelink.hypos" : "librelink.hypers");
@@ -399,10 +430,14 @@ function Stat({ w }) {
 		const last = hypo ? ev.lastLow : ev.lastHigh;
 		sub = periodLabel(s, perKey) + (last ? " · " + fmt(last.value, "mgdl") + " mg/dL · " + dateLabel(last.at) : "");
 	}
+	const insufficient =
+		(mode === "gmi" && s.gmi && s.gmi.reliable === false) ||
+		(mode === "tir" && s[perKey] && s[perKey].reliable === false);
 	return html`
-		<${Key} class="librelink-big librelink-stat" label=${title} onPress=${() => refresh(w)}>
+		<${Key} class=${"librelink-big librelink-stat" + (isStale(s) ? " librelink-is-stale" : "") + (insufficient ? " librelink-insufficient" : "")} label=${title} onPress=${() => refresh(w)}>
 			<div class="librelink-top">
 				<span class="librelink-title">${title}</span>
+				${patientChip(s)}${stalePill(s)}
 			</div>
 			<div class="librelink-main">
 				<div class="librelink-valuebox">

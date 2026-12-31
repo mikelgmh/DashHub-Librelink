@@ -310,6 +310,38 @@
 	align-items: center;
 }
 
+.librelink-is-stale {
+	filter: grayscale(1);
+}
+
+.librelink-is-stale .librelink-value,
+.librelink-is-stale .librelink-ringpct {
+	text-decoration: line-through;
+	text-decoration-thickness: 0.08em;
+	color: var(--text-2);
+}
+
+.librelink-stalepill {
+	background: var(--raise);
+	color: var(--text);
+}
+
+.librelink-patientchip {
+	background: var(--raise);
+	color: var(--text-2);
+}
+
+.librelink-insufficient .librelink-value,
+.librelink-insufficient .librelink-ringpct {
+	opacity: 0.55;
+}
+
+.librelink-insufficient-note {
+	font-size: calc(12px * var(--ts, 1));
+	color: var(--text-2);
+	text-align: center;
+}
+
 @container (max-width: 140px) {
 	.librelink-ringlegend {
 		display: none;

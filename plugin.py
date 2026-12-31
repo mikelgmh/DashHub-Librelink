@@ -6,6 +6,8 @@ import re
 import time
 from datetime import datetime
 
+from aiohttp import web
+
 from dashhub.api import Plugin, action, field, preset, read_capped
 
 VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
@@ -163,7 +165,7 @@ def _bands(values, thresholds):
     return {key: round(100 * count / n) for key, count in counts.items()}
 
 
-def _stats(readings, thresholds):
+def _stats(readings, thresholds, window_seconds=86400, max_gap_seconds=5400, min_count=20, span_ratio=0.8):
     values = [v for (_t, v) in readings]
     if not values:
         return {
@@ -171,11 +173,21 @@ def _stats(readings, thresholds):
             "tbr": None, "tar": None, "cv": None, "min": None, "max": None,
             "from": None, "to": None, "hours": 0,
             "bands": {key: 0 for key in BAND_KEYS},
+            "coverage": 0, "maxGapMinutes": 0, "reliable": False,
         }
     mean = sum(values) / len(values)
     var = sum((v - mean) ** 2 for v in values) / len(values)
     n = len(values)
     bands = _bands(values, thresholds)
+    span = readings[-1][0] - readings[0][0] if len(readings) > 1 else 0
+    max_gap = 0
+    for i in range(1, len(readings)):
+        max_gap = max(max_gap, readings[i][0] - readings[i - 1][0])
+    reliable = (
+        n >= min_count
+        and span >= span_ratio * window_seconds
+        and max_gap <= max_gap_seconds
+    )
     return {
         "count": n,
         "mean": round(mean, 1),
@@ -188,8 +200,11 @@ def _stats(readings, thresholds):
         "max": max(values),
         "from": readings[0][0],
         "to": readings[-1][0],
-        "hours": round((readings[-1][0] - readings[0][0]) / 3600, 1) if len(readings) > 1 else 0,
+        "hours": round(span / 3600, 1) if len(readings) > 1 else 0,
         "bands": bands,
+        "coverage": round(min(1.0, span / window_seconds), 2) if window_seconds else 0,
+        "maxGapMinutes": round(max_gap / 60),
+        "reliable": reliable,
     }
 
 
@@ -238,7 +253,7 @@ class LibreLink(Plugin):
     scope = "network"
     opt_in = True
     private_storage = True
-    setup_help = "librelink.setup_help"
+    setup_help = "librelink.disclaimer"
     keywords = ["FreeStyle Libre", "Libre 2", "Libre 3", "LibreLinkUp", "CGM", "glucosa", "diabetes"]
     credits = [("libre-link-unofficial-api", "https://github.com/mikelgmh/libre-link-unofficial-api")]
 
@@ -246,6 +261,7 @@ class LibreLink(Plugin):
         field("email", "librelink.email", help="librelink.email_help"),
         field("password", "librelink.password", kind="secret", help="librelink.password_help"),
         field("patient", "librelink.patient", help="librelink.patient_help"),
+        field("stale_minutes", "librelink.stale_minutes", kind="number", default=10, help="librelink.stale_help"),
         field("region", "librelink.region", kind="select", default="", choices=[
             ["", "librelink.region_auto"],
             ["eu", "librelink.region_eu"],
@@ -272,6 +288,7 @@ class LibreLink(Plugin):
     widgets = [
         dict(type="librelink.big", label="librelink.big_widget", icon="pulse", w=8, h=4,
              may=["librelink.refresh"], needs=["email", "password"], fields=[
+                 field("patient", "librelink.patient_widget", kind="remote", url="/p/librelink/patients", default=""),
                  field("color", "librelink.line_color", kind="bgcolor", default=""),
                  field("low", "librelink.low", kind="number", default=0),
                  field("high", "librelink.high", kind="number", default=0),
@@ -287,12 +304,14 @@ class LibreLink(Plugin):
              ]),
         dict(type="librelink.tir", label="librelink.tir_widget", icon="target", w=4, h=4,
              may=["librelink.refresh"], needs=["email", "password"], fields=[
+                 field("patient", "librelink.patient_widget", kind="remote", url="/p/librelink/patients", default=""),
                  field("period", "librelink.period", kind="select", default="day", choices=[
                      ["day", "librelink.period_day"], ["week", "librelink.period_week"],
                  ]),
              ]),
         dict(type="librelink.stat", label="librelink.stat_widget", icon="chart", w=4, h=2,
              may=["librelink.refresh"], needs=["email", "password"], fields=[
+                 field("patient", "librelink.patient_widget", kind="remote", url="/p/librelink/patients", default=""),
                  field("mode", "librelink.mode", kind="select", default="latest", choices=[
                      ["latest", "librelink.glucose"], ["gmi", "librelink.gmi_label"],
                      ["tir", "librelink.time_in_range"], ["hypos", "librelink.hypos"],
@@ -344,6 +363,63 @@ class LibreLink(Plugin):
             out[key] = raw if re.fullmatch(r"#[0-9a-fA-F]{3,8}", raw) else DEFAULT_BAND_COLORS[key]
         return out
 
+    def _stale_after_sec(self):
+        try:
+            minutes = int(self.config.get("stale_minutes"))
+        except (TypeError, ValueError):
+            minutes = 10
+        return max(1, min(minutes, 1440)) * 60
+
+    def routes(self):
+        return [("GET", "patients", self._patients_route)]
+
+    async def _patients_route(self, _req):
+        options = [{"value": "", "label": self.t("librelink.patient_default")}]
+        try:
+            for i, pat in enumerate(await self._patients()):
+                options.append({"value": str(i), "label": pat.get("name") or pat.get("id")})
+        except Exception:
+            pass
+        return web.json_response(options)
+
+    async def _patients(self):
+        cached = await self.storage.get("patients_cache", {}) or {}
+        lst = cached.get("list") or []
+        configured = str(self.config.get("patient") or "").strip()
+        fresh = bool(lst) and time.time() - int(cached.get("at") or 0) < 86400
+        if fresh and (not configured or any(p.get("id") == configured for p in lst)):
+            return self._dedupe_patients(lst)
+        try:
+            await self._ensure_token()
+            payload = await self._request("GET", "llu/connections", extra_headers=self._account_headers())
+            fetched = []
+            for c in payload.get("data") or []:
+                if not c.get("patientId"):
+                    continue
+                name = "{} {}".format(c.get("firstName") or "", c.get("lastName") or "").strip() or None
+                fetched.append({"id": c["patientId"], "name": name})
+            if fetched:
+                lst = fetched
+                await self.storage.set("patients_cache", {"at": int(time.time()), "list": lst})
+        except Exception:
+            pass
+        if not lst:
+            pid = configured or self._patient_id
+            lst = [{"id": pid, "name": None}] if pid else []
+        return self._dedupe_patients(lst)
+
+    @staticmethod
+    def _dedupe_patients(lst):
+        seen = set()
+        unique = []
+        for pat in lst:
+            key = (pat.get("name") or pat.get("id") or "").lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            unique.append(pat)
+        return unique
+
     async def start(self):
         self._token = None
         self._token_expires = 0
@@ -360,22 +436,35 @@ class LibreLink(Plugin):
             self._patient_id = saved.get("patientId")
             self._api_url = saved.get("apiUrl") or self._api_url
             self._version = saved.get("version") or self._version
-        last = await self.storage.get("last_state")
+        last = None
+        if self._patient_id:
+            last = await self.storage.get(f"last_state:{self._patient_id}")
+        if not isinstance(last, dict):
+            last = await self.storage.get("last_state")
         self.publish(last if isinstance(last, dict) else {"available": False})
 
     async def configure(self):
         email, _password = self._creds()
         fingerprint = email.lower()
         previous = await self.storage.get("config_email", "")
-        if previous and previous != fingerprint:
+        account_changed = bool(previous and previous != fingerprint)
+        if account_changed:
             await self.storage.delete("session")
             await self.storage.delete("readings_v1")
             await self.storage.delete("last_state")
             self._token = None
             self._user_id = None
             self._patient_id = None
-            self.publish({"available": False})
         await self.storage.set("config_email", fingerprint)
+        patient_setting = str(self.config.get("patient") or "").strip()
+        previous_patient = await self.storage.get("config_patient", "")
+        if patient_setting != previous_patient:
+            await self.storage.set("config_patient", patient_setting)
+            if patient_setting and self._patient_id != patient_setting:
+                self._patient_id = patient_setting
+                self.publish({"available": False})
+        if account_changed:
+            self.publish({"available": False})
         try:
             self.refresh()
         except Exception:
@@ -583,6 +672,7 @@ class LibreLink(Plugin):
     async def _patient(self):
         configured = str(self.config.get("patient") or "").strip()
         if configured:
+            self._patient_id = configured
             return configured
         if self._patient_id:
             return self._patient_id
@@ -594,8 +684,9 @@ class LibreLink(Plugin):
         await self._save_session()
         return self._patient_id
 
-    async def _graph_once(self):
-        patient_id = await self._patient()
+    async def _graph_once(self, patient_id=None):
+        if patient_id is None:
+            patient_id = await self._patient()
         payload = await self._request(
             "GET",
             "llu/connections/{}/graph".format(patient_id),
@@ -603,12 +694,12 @@ class LibreLink(Plugin):
         )
         return payload.get("data") or {}
 
-    async def _fetch_graph(self):
+    async def _fetch_graph(self, patient_id=None):
         tried = []
         while True:
             try:
                 await self._ensure_token()
-                return await self._graph_once()
+                return await self._graph_once(patient_id)
             except _VersionBlocked:
                 tried.append(self._version)
                 nxt = await self._next_version(tried)
@@ -631,17 +722,16 @@ class LibreLink(Plugin):
             trend = 0
         return ts, int(round(float(value))), trend
 
-    async def poll(self):
-        email, password = self._creds()
-        if not email or not password:
-            return {"available": False}
-        graph = await self._fetch_graph()
+    async def _build_state(self, pid, graph, now):
         connection = graph.get("connection") or {}
         thresholds = self._thresholds()
         colors = self._band_colors()
         lo, hi = thresholds["low"], thresholds["high"]
 
-        stored = await self.storage.get("readings_v1", []) or []
+        readings_key = f"readings:{pid}"
+        stored = await self.storage.get(readings_key)
+        if stored is None:
+            stored = await self.storage.get("readings_v1", []) or []
         by_ts = {}
         for row in stored:
             try:
@@ -656,16 +746,16 @@ class LibreLink(Plugin):
         if latest_parsed:
             by_ts[latest_parsed[0]] = list(latest_parsed)
 
-        now = int(time.time())
         cutoff = now - HISTORY_SECONDS
         readings = [by_ts[t] for t in sorted(by_ts) if t >= cutoff]
-        await self.storage.set("readings_v1", readings)
+        await self.storage.set(readings_key, readings)
+        await self.storage.delete("readings_v1")
 
         tuples = [(t, v, tr) for (t, v, tr) in readings]
         day = _window(tuples, now, 86400)
         week = _window(tuples, now, 7 * 86400)
         gmi_window = _window(tuples, now, 14 * 86400)
-        gmi_stats = _stats(gmi_window, thresholds)
+        gmi_stats = _stats(gmi_window, thresholds, 14 * 86400, 43200, 200, 0.7)
         days_covered = 0.0
         if len(gmi_window) > 1:
             days_covered = round((gmi_window[-1][0] - gmi_window[0][0]) / 86400, 1)
@@ -690,22 +780,55 @@ class LibreLink(Plugin):
             if day and series[-1] != day[-1]:
                 series.append(day[-1])
 
+        stale_after = self._stale_after_sec()
         state = {
             "available": bool(readings),
             "updatedAt": now,
             "patient": connection.get("firstName"),
+            "patientId": pid,
             "latest": latest,
+            "stale": bool(latest_row and (now - latest_row[0]) > stale_after),
+            "staleAfterSec": stale_after,
             "range": {"low": lo, "high": hi},
             "bandsConfig": {"thresholds": thresholds, "colors": colors},
             "readings": [{"t": t, "v": v} for (t, v) in series],
-            "day": _stats(day, thresholds),
-            "week": _stats(week, thresholds),
+            "day": _stats(day, thresholds, 86400, 5400, 20),
+            "week": _stats(week, thresholds, 7 * 86400, 43200, 100),
             "gmi": {"value": gmi_stats["gmi"], "mean": gmi_stats["mean"],
-                    "count": gmi_stats["count"], "days": days_covered, "hours": gmi_stats["hours"]},
+                    "count": gmi_stats["count"], "days": days_covered, "hours": gmi_stats["hours"],
+                    "coverage": gmi_stats["coverage"], "reliable": gmi_stats["reliable"]},
             "events": {
                 "day": _episodes(day, lo, hi),
                 "week": _episodes(week, lo, hi),
             },
         }
-        await self.storage.set("last_state", state)
+        await self.storage.set(f"last_state:{pid}", state)
         return state
+
+    async def poll(self):
+        email, password = self._creds()
+        if not email or not password:
+            return {"available": False}
+        patients = await self._patients()
+        if not patients:
+            fallback = str(self.config.get("patient") or "").strip() or self._patient_id or "default"
+            patients = [{"id": fallback, "name": None}]
+        now = int(time.time())
+        results = {}
+        last_exc = None
+        for idx, pat in enumerate(patients):
+            try:
+                graph = await self._fetch_graph(pat["id"])
+                st = await self._build_state(pat["id"], graph, now)
+            except Exception as exc:
+                last_exc = exc
+                continue
+            st["patients"] = patients
+            results[pat["id"]] = st
+            self.publish(st, part=f"p{idx}")
+        if not results:
+            if last_exc:
+                raise last_exc
+            return {"available": False}
+        configured = str(self.config.get("patient") or "").strip()
+        return results.get(configured) or results.get(self._patient_id or "") or next(iter(results.values()))

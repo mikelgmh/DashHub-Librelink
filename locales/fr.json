@@ -87,5 +87,12 @@
 	"librelink.hypers": "Hypers",
 	"librelink.below": "Sous",
 	"librelink.above": "Au-dessus",
-	"librelink.no_events": "Aucun épisode"
+	"librelink.no_events": "Aucun épisode",
+	"librelink.stale_minutes": "Stale après (minutes)",
+	"librelink.stale_help": "Si la dernière lecture est plus ancienne, tous les widgets affichent Stale et passent en gris.",
+	"librelink.stale": "Stale",
+	"librelink.insufficient_data": "Données insuffisantes",
+	"librelink.disclaimer": "Avant de commencer : activez l'extension et ajoutez ci-dessus votre e-mail et mot de passe LibreLinkUp. Avertissement : ceci est uniquement un affichage complémentaire — ce n'est pas un dispositif médical, il ne surveille pas et n'alerte pas — et ne doit pas servir à prendre des décisions de traitement. Les données proviennent d'une API non officielle et peuvent être retardées, incomplètes ou erronées. Vérifiez toujours avec votre lecteur, l'app du capteur et votre équipe médicale.",
+	"librelink.patient_widget": "Patient",
+	"librelink.patient_default": "Patient par défaut du compte"
 }
