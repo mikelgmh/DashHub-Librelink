@@ -1,6 +1,6 @@
 # LibreLinkUp glucose for DashHub
 
-![DashHub widgets showing LibreLinkUp glucose data](screenshot.png)
+![DashHub widgets showing LibreLinkUp glucose data](screenshot.png?v=2)
 
 Shows your FreeStyle Libre 2/3 glucose on DashHub screens, straight from
 Abbott's LibreLinkUp cloud — no intermediate service.
