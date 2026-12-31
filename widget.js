@@ -90,7 +90,8 @@ function periodLabel(s, key) {
 	const st = (s && (s[PER_STATE_KEY[key] || key] || s.day)) || null;
 	const hours = st && isFinite(st.hours) ? st.hours : key === "week" ? 168 : 24;
 	if (key === "week") {
-		return t("librelink.period_days", { count: Math.max(1, Math.round(hours / 24)) });
+		const days = Math.max(1, Math.round(hours / 24));
+		return days === 1 ? t("librelink.period_day_singular") : t("librelink.period_days", { count: days });
 	}
 	return t("librelink.period_hours", { count: Math.max(1, Math.round(hours)) });
 }
@@ -309,6 +310,9 @@ function Tir({ w }) {
 	const bc = bandsConfig(s);
 	const cols = bc.colors;
 	const label = periodLabel(s, perKey);
+	if (per.reliable === false) {
+		return html`<${Empty} icon="target" title=${t("librelink.insufficient_data")} hint=${label} />`;
+	}
 	const bands = per.bands || {};
 	const defs = [
 		{ k: "severeLow", c: cols.severeLow },
@@ -345,7 +349,7 @@ function Tir({ w }) {
 			<div class="librelink-top">
 				<span class="librelink-title">${t("librelink.time_in_range")}</span>
 				${patientChip(s)}
-				${stalePill(s)}${insufficientPill(per.reliable === false)}
+				${stalePill(s)}
 				<span class="librelink-period">${label}</span>
 			</div>
 			<svg class="librelink-ring" viewBox="0 0 120 120" aria-hidden="true">
@@ -414,6 +418,15 @@ function Stat({ w }) {
 			<//>
 		`;
 	}
+	const insufficient =
+		(mode === "gmi" && s.gmi && s.gmi.reliable === false) ||
+		(mode === "tir" && s[PER_STATE_KEY[perKey]] && s[PER_STATE_KEY[perKey]].reliable === false) ||
+		((mode === "hypos" || mode === "hypers") &&
+			s[PER_STATE_KEY[perKey]] &&
+			s[PER_STATE_KEY[perKey]].reliable === false);
+	if (insufficient) {
+		return html`<${Empty} icon="chart" title=${t("librelink.insufficient_data")} hint=${mode === "gmi" ? gmiPeriod(s) : periodLabel(s, perKey)} />`;
+	}
 	let title = t("librelink.glucose");
 	let value = "–";
 	let sub = "";
@@ -439,14 +452,11 @@ function Stat({ w }) {
 		const last = hypo ? ev.lastLow : ev.lastHigh;
 		sub = periodLabel(s, perKey) + (last ? " · " + fmt(last.value, "mgdl") + " mg/dL · " + dateLabel(last.at) : "");
 	}
-	const insufficient =
-		(mode === "gmi" && s.gmi && s.gmi.reliable === false) ||
-		(mode === "tir" && s[PER_STATE_KEY[perKey]] && s[PER_STATE_KEY[perKey]].reliable === false);
 	return html`
 		<${Key} class=${"librelink-big librelink-stat" + (isStale(s) ? " librelink-is-stale" : "") + (insufficient ? " librelink-insufficient" : "")} label=${title} onPress=${() => refresh(w)}>
 			<div class="librelink-top">
 				<span class="librelink-title">${title}</span>
-				${patientChip(s)}${stalePill(s)}${insufficientPill(insufficient)}
+				${patientChip(s)}${stalePill(s)}
 			</div>
 			<div class="librelink-main">
 				<div class="librelink-valuebox">
