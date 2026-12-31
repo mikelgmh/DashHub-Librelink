@@ -108,6 +108,13 @@ function stalePill(s) {
 	);
 }
 
+function insufficientPill(cond) {
+	return (
+		cond &&
+		html`<span class="librelink-pill librelink-stalepill">${t("librelink.insufficient_data")}</span>`
+	);
+}
+
 function sparkline(points, lo, hi, color, showBands, bandLines, bandSegs) {
 	if (points.length < 1) return null;
 	const vs = points.map((p) => p.v);
@@ -266,7 +273,7 @@ function Big({ w }) {
 			let tt = midnight + Math.ceil((t0 - midnight) / step) * step;
 			const ticks = [t0];
 			while (tt < t1) {
-				if (tt - t0 >= span * 0.08 && t1 - tt >= span * 0.08) ticks.push(tt);
+				if (tt - t0 >= span * 0.12 && t1 - tt >= span * 0.12) ticks.push(tt);
 				tt += step;
 			}
 			ticks.push(t1);
@@ -338,7 +345,7 @@ function Tir({ w }) {
 			<div class="librelink-top">
 				<span class="librelink-title">${t("librelink.time_in_range")}</span>
 				${patientChip(s)}
-				${stalePill(s)}
+				${stalePill(s)}${insufficientPill(per.reliable === false)}
 				<span class="librelink-period">${label}</span>
 			</div>
 			<svg class="librelink-ring" viewBox="0 0 120 120" aria-hidden="true">
@@ -346,7 +353,6 @@ function Tir({ w }) {
 				<text x="60" y="69" text-anchor="middle" class="librelink-ringpct" fill="var(--text)">${per.tir}%</text>
 			</svg>
 			${pills.length > 0 && html`<div class="librelink-ringlegend">${pills}</div>`}
-			${per.reliable === false && html`<div class="librelink-insufficient-note">${t("librelink.insufficient_data")}</div>`}
 		<//>
 	`;
 }
@@ -417,13 +423,13 @@ function Stat({ w }) {
 		title = t("librelink.gmi_label");
 		const g = s.gmi || {};
 		value = g.value == null ? "–" : g.value + "%";
-		sub = gmiPeriod(s) + (g.reliable === false ? " · " + t("librelink.insufficient_data") : "");
+		sub = gmiPeriod(s);
 		subNode = html`<span class="librelink-gmimean"> · ${t("librelink.mean")} ${g.mean == null ? "–" : g.mean} mg/dL</span>`;
 	} else if (mode === "tir") {
 		title = t("librelink.time_in_range");
 		const per = s[PER_STATE_KEY[perKey]] || s.day || {};
 		value = per.tir == null ? "–" : per.tir + "%";
-		sub = periodLabel(s, perKey) + (per.reliable === false ? " · " + t("librelink.insufficient_data") : "");
+		sub = periodLabel(s, perKey);
 	} else if (mode === "hypos" || mode === "hypers") {
 		const hypo = mode === "hypos";
 		title = t(hypo ? "librelink.hypos" : "librelink.hypers");
@@ -440,7 +446,7 @@ function Stat({ w }) {
 		<${Key} class=${"librelink-big librelink-stat" + (isStale(s) ? " librelink-is-stale" : "") + (insufficient ? " librelink-insufficient" : "")} label=${title} onPress=${() => refresh(w)}>
 			<div class="librelink-top">
 				<span class="librelink-title">${title}</span>
-				${patientChip(s)}${stalePill(s)}
+				${patientChip(s)}${stalePill(s)}${insufficientPill(insufficient)}
 			</div>
 			<div class="librelink-main">
 				<div class="librelink-valuebox">
