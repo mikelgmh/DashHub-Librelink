@@ -1,0 +1,34 @@
+name: ladder-watch
+
+# The emulated app version can be blocked by Abbott at any time. The remote
+# ladder (llu-versions.json in mikelgmh/libre-link-unofficial-api) is kept
+# fresh by that repo's watchdog; this job only verifies it has not stalled.
+
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check remote version ladder
+        id: check
+        run: python3 scripts/check_ladder.py
+      - name: Open an issue if the ladder is stale or unreachable
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Version ladder stale or unreachable"
+          if [ -z "$(gh issue list --search "$title" --state open --json number --jq '.[0].number' 2>/dev/null)" ]; then
+            gh issue create --title "$title" --body "The scheduled ladder check failed. See the ladder-watch run for details. The extension falls back to its bundled ladder meanwhile; refresh llu-versions.json in mikelgmh/libre-link-unofficial-api."
+          fi
